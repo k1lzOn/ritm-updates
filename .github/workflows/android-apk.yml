@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - 'android/Ritm-3.9.13-ime-fix.apk'
       - 'android/Ritm-3.9.13-ai-keyboard-v2.apk'
+      - 'android/Ritm-AI-keyboard-sidecar.apk'
   workflow_dispatch:
 
 permissions:
@@ -43,10 +44,14 @@ jobs:
           node tests/test-chat-input.js
           python tests/check-web-syntax.py
 
-      - name: Build APK
+      - name: Build side-by-side APK
+        env:
+          RITM_APPLICATION_ID: kz.ritm.app.keyboardtest
+          RITM_APPLICATION_LABEL: Ritm Keyboard Test
         run: |
           bash android/build.sh
-          cp android/ritm-debug.apk android/Ritm-3.9.13-ai-keyboard-v2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android/ritm-debug.apk | grep -F "name='kz.ritm.app.keyboardtest'"
+          cp android/ritm-debug.apk android/Ritm-AI-keyboard-sidecar.apk
 
       - name: Make APK available to the Drive transfer
         env:
@@ -54,14 +59,14 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f android/Ritm-3.9.13-ai-keyboard-v2.apk
-          git commit -m 'Temporary AI keyboard test APK [skip ci]'
+          git add -f android/Ritm-AI-keyboard-sidecar.apk
+          git commit -m 'Temporary side-by-side AI keyboard test APK [skip ci]'
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Ritm-3.9.13-ai-keyboard-v2
-          path: android/Ritm-3.9.13-ai-keyboard-v2.apk
+          name: Ritm-AI-keyboard-sidecar
+          path: android/Ritm-AI-keyboard-sidecar.apk
           if-no-files-found: error
           retention-days: 14

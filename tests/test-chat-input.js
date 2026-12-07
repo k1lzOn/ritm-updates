@@ -9,12 +9,17 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'ritm/index.html'), 'utf8');
 const mainActivity = fs.readFileSync(path.join(root, 'android/app/src/main/java/kz/ritm/app/MainActivity.java'), 'utf8');
+const buildScript = fs.readFileSync(path.join(root, 'android/build.sh'), 'utf8');
+const alarms = fs.readFileSync(path.join(root, 'android/app/src/main/java/kz/ritm/app/Alarms.java'), 'utf8');
 
 assert.match(html, /<meta charset="UTF-8">/i, 'page declares UTF-8');
 assert.match(html, /<textarea[^>]*id="r2Question"[^>]*inputmode="text"[^>]*enterkeyhint="send"/i, 'AI composer requests normal text input and a Send key');
 assert.match(mainActivity, /imm\.restartInput\(web\)/, 'native WebView input connection is refreshed');
 assert.doesNotMatch(mainActivity, /showSoftInput\s*\(/, 'native refresh never opens the keyboard');
 assert.match(mainActivity, /@JavascriptInterface public void refreshTextInput\(\)/, 'navigation can request a safe IME refresh');
+assert.match(buildScript, /RITM_APPLICATION_ID/, 'build supports an isolated test package ID');
+assert.match(buildScript, /kz\.ritm\.app\.MainActivity/, 'variant manifest keeps the original component namespace');
+assert.match(alarms, /getIdentifier\("ic_ritm","drawable",c\.getPackageName\(\)\)/, 'notification icon resolves in either package namespace');
 assert.match(html, /ai3Verified=!!x\.connected&&!!verified/, 'AI status is only successful after verification');
 assert.match(html, /if\(!ai3Verified\).*Сначала подключи и проверь API/s, 'sending is blocked until the AI check succeeds');
 
