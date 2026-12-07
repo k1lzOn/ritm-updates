@@ -1,6 +1,9 @@
 name: Build Ritm Android APK
 
 on:
+  push:
+    branches:
+      - 'arena/3c526ff4-ritm-updates'
   workflow_dispatch:
 
 permissions:
