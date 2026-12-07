@@ -11,7 +11,7 @@ const html = fs.readFileSync(path.join(root, 'ritm/index.html'), 'utf8');
 const mainActivity = fs.readFileSync(path.join(root, 'android/app/src/main/java/kz/ritm/app/MainActivity.java'), 'utf8');
 
 assert.match(html, /<meta charset="UTF-8">/i, 'page declares UTF-8');
-assert.match(html, /<textarea[^>]*id="r2Question"/i, 'AI composer remains a textarea');
+assert.match(html, /<textarea[^>]*id="r2Question"[^>]*inputmode="text"[^>]*enterkeyhint="send"/i, 'AI composer requests normal text input and a Send key');
 assert.match(mainActivity, /imm\.restartInput\(web\)/, 'native WebView input connection is refreshed');
 assert.doesNotMatch(mainActivity, /showSoftInput\s*\(/, 'native refresh never opens the keyboard');
 assert.match(mainActivity, /@JavascriptInterface public void refreshTextInput\(\)/, 'navigation can request a safe IME refresh');
@@ -85,7 +85,9 @@ vm.runInNewContext(runSend, context).then(() => {
   const listenerEnd = html.indexOf(');', listenerAt);
   assert.ok(listenerAt >= 0 && listenerEnd > listenerAt, 'question key handler is present');
   const listener = html.slice(listenerAt, listenerEnd + 1);
-  assert.match(listener, /!e\.isComposing&&e\.keyCode!==229/, 'Enter does not submit while IME is composing');
+  assert.match(html, /compositionstart',\(\)=>\{ai3QuestionComposing=true\}/, 'composition state is tracked explicitly');
+  assert.match(listener, /!e\.isComposing&&!ai3QuestionComposing&&e\.keyCode!==229&&!e\.repeat/, 'Enter does not submit mid-composition or repeat');
+  assert.match(html, /function setStage\(stage\)[\s\S]*?refreshNativeInputConnection\(\)/, 'AI screen transitions refresh the input connection');
   assert.match(html, /!retry&&!text\.trim\(\)/, 'empty-message validation trims only for emptiness');
   console.log('PASS: Russian/English, whitespace, punctuation, digits, emoji and newlines survive the send path unchanged.');
   console.log('PASS: native IME refresh cannot show the keyboard; composition Enter guard is present.');

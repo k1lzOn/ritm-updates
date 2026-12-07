@@ -6,6 +6,7 @@ on:
       - 'arena/3c526ff4-ritm-updates'
     paths-ignore:
       - 'android/Ritm-3.9.13-ime-fix.apk'
+      - 'android/Ritm-3.9.13-ai-keyboard-v2.apk'
   workflow_dispatch:
 
 permissions:
@@ -45,7 +46,7 @@ jobs:
       - name: Build APK
         run: |
           bash android/build.sh
-          cp android/ritm-debug.apk android/Ritm-3.9.13-ime-fix.apk
+          cp android/ritm-debug.apk android/Ritm-3.9.13-ai-keyboard-v2.apk
 
       - name: Make APK available to the Drive transfer
         env:
@@ -53,14 +54,14 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f android/Ritm-3.9.13-ime-fix.apk
-          git commit -m 'Temporary APK build output [skip ci]'
+          git add -f android/Ritm-3.9.13-ai-keyboard-v2.apk
+          git commit -m 'Temporary AI keyboard test APK [skip ci]'
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Ritm-3.9.13-ime-fix
-          path: android/Ritm-3.9.13-ime-fix.apk
+          name: Ritm-3.9.13-ai-keyboard-v2
+          path: android/Ritm-3.9.13-ai-keyboard-v2.apk
           if-no-files-found: error
           retention-days: 14
