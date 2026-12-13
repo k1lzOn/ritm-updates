@@ -17,14 +17,11 @@ Android-релизы Ritm. Репозиторий хранит APK и Supabase-�
 - Улучшена работа с фотографиями в Ritm AI.
 - Обновлены расписание и время звонков.
 - Улучшена плавность работы.
-- Подготовлена backend-база Supabase для каталога релизов: таблица `public.app_releases`, REST API для чтения и защита записей через RLS.
-
-> Supabase-каталог подготовлен на сервере. Текущий APK пока не получает данные обновлений из Supabase.
 
 ## Supabase
 
-В подключённом Supabase-проекте настроены каталог релизов и общая база пользователей для Android/Web: `profiles`, `user_sessions`, `user_settings`, `user_activity`, `notifications`, `user_devices` и приватный bucket аватаров. Включены Auth-триггеры, RPC для учёта сессий/активности и RLS-политики.
+В подключённом Supabase-проекте настроены единая база пользователей Android/Web, объявления, новости, Remote Config, роли, статистика и приватный bucket аватаров. Есть отдельная заготовка панели [RITM Admin](admin-panel/). Включены Auth-триггеры, защищённые RPC и RLS.
 
-В этом репозитории нет исходников Android/Web, поэтому клиентские приложения ещё нужно подключить к Auth и RPC; см. [инструкцию](docs/supabase.md). SQL-миграции лежат в [`supabase/migrations`](supabase/migrations).
+Текущий APK не подключён к этой базе. В этом репозитории нет исходников Android/Web, поэтому клиентам ещё нужно добавить Auth/RPC вызовы; см. [инструкцию](docs/supabase.md). SQL-миграции лежат в [`supabase/migrations`](supabase/migrations).
 
 Все релизы: https://github.com/k1lzOn/ritm-updates/releases
