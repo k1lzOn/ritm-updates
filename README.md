@@ -4,21 +4,23 @@ Android-релизы Ritm. Репозиторий хранит APK и Supabase-�
 
 ## Последний опубликованный релиз
 
-- Версия: `3.9.10`
-- versionCode: `31`
-- Скачать: [Ritm.apk](https://raw.githubusercontent.com/k1lzOn/ritm-updates/main/releases/3.9.10/Ritm.apk)
-- Страница релиза: https://github.com/k1lzOn/ritm-updates/releases/tag/v3.9.10
-- SHA-256: `b8a58a67431cd4ad1d24cff633aede25717c92b8fa9d98c51393922f2ef44bbb`
+- Версия: `3.9.53`
+- versionCode: `74`
+- Скачать: [ritm.apk](https://github.com/k1lzOn/ritm-updates/releases/download/v3.9.53/ritm.apk)
+- Страница релиза: https://github.com/k1lzOn/ritm-updates/releases/tag/v3.9.53
+- SHA-256: `ea4e6d5b73baac1400e4f93e60221e07475a626068e18cdc67a26ad18e4a0ba8`
 
 ### Что нового
 
-- Нижняя навигация оформлена в стиле капсулы.
-- Убран светящийся внешний контур у нижней панели.
-- Обновлены номер версии и информация о сборке до `3.9.10`.
+- Добавлена погода в Павлодаре.
+- Улучшены персонажи и часы.
+- Улучшена работа с фотографиями в Ritm AI.
+- Обновлены расписание и время звонков.
+- Улучшена плавность работы.
 
 ## Supabase
 
-Добавлена таблица `public.app_releases` для каталога Android-релизов. Она доступна клиентам только на чтение через Supabase REST API; запись разрешена только доверенным административным средствам. Уже опубликованный релиз `3.9.10` включён в начальную миграцию.
+Добавлена таблица `public.app_releases` для каталога Android-релизов. Она доступна клиентам только на чтение через Supabase REST API; запись разрешена только доверенным административным средствам. Начальная миграция содержит релиз `3.9.10`.
 
 Настройка и пример запроса для Android-приложения описаны в [docs/supabase.md](docs/supabase.md). SQL-миграция находится в [`supabase/migrations`](supabase/migrations).
 
