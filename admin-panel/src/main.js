@@ -6,12 +6,16 @@ const app = document.querySelector('#app');
 let db = null;
 let adminUser = null;
 let activeTab = 'overview';
+let recoverySession = false;
 
 const esc = (value = '') => String(value).replace(/[&<>"']/g, (ch) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[ch]));
 const prettyDate = (value) => value ? new Date(value).toLocaleString('ru-RU') : '—';
 const valueOf = (form, name) => new FormData(form).get(name)?.toString().trim() ?? '';
+const panelRedirectUrl = () => new URL(import.meta.env.BASE_URL || '/', window.location.origin).toString();
+const recoveryFlowRequested = () => new URLSearchParams(window.location.hash.replace(/^#/, '')).get('type') === 'recovery'
+  || new URLSearchParams(window.location.search).get('type') === 'recovery';
 const toast = (message, isError = false) => {
   const el = document.querySelector('#toast');
   if (!el) return;
@@ -59,17 +63,70 @@ function renderLogin(message = '', mode = 'login') {
           <button class="primary" type="submit">${registering ? 'Зарегистрироваться и подтвердить email' : 'Войти безопасно'}</button>
         </form>
         <button id="auth-mode-toggle" class="quiet" type="button">${registering ? 'Уже зарегистрированы? Войти' : 'Создать Auth-аккаунт'}</button>
+        ${registering ? '' : '<button id="forgot-password" class="quiet" type="button">Забыли пароль?</button>'}
         <p class="login-foot">Вход проверяется по роли из Supabase DB. Регистрация не выдаёт роль. Для подтверждения email URL возврата должен быть в Supabase Redirect URLs.</p>
       </section>
     </main>
     <div id="toast" class="toast"></div>`;
   document.querySelector('#login-form').addEventListener('submit', registering ? registerAccount : login);
   document.querySelector('#auth-mode-toggle').addEventListener('click', () => renderLogin('', registering ? 'login' : 'signup'));
+  document.querySelector('#forgot-password')?.addEventListener('click', () => renderPasswordReset());
+}
+
+function renderPasswordReset(message = '') {
+  app.innerHTML = `<main class="login-wrap"><section class="login-card">
+    <div class="brand-mark">R</div><p class="eyebrow">ACCOUNT RECOVERY</p><h1>Сброс пароля</h1>
+    ${message ? `<div class="notice">${esc(message)}</div>` : ''}
+    <form id="reset-request-form" class="stack">
+      <label>Supabase Project URL<input name="url" type="url" value="${esc(sessionStorage.getItem('ritm_url') || PROJECT_URL)}" required /></label>
+      <label>Publishable / anon key<input name="key" type="password" autocomplete="off" value="${esc(sessionStorage.getItem('ritm_key') || '')}" required /></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+      <button class="primary" type="submit">Отправить ссылку сброса</button>
+    </form>
+    <button id="back-to-login" class="quiet" type="button">Вернуться ко входу</button>
+    <p class="login-foot">Ссылка вернёт на production URL панели из Supabase Redirect allow-list.</p>
+    </section></main><div id="toast" class="toast"></div>`;
+  document.querySelector('#back-to-login').addEventListener('click', () => renderLogin());
+  document.querySelector('#reset-request-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      await createDb(valueOf(form, 'url'), valueOf(form, 'key'));
+      const { error } = await db.auth.resetPasswordForEmail(valueOf(form, 'email'), { redirectTo: panelRedirectUrl() });
+      if (error) throw error;
+      renderLogin('Если email зарегистрирован, на него отправлена ссылка восстановления.');
+    } catch (error) {
+      renderPasswordReset(error.message || 'Не удалось отправить письмо восстановления.');
+    }
+  });
+}
+
+function renderPasswordChange() {
+  app.innerHTML = `<main class="login-wrap"><section class="login-card">
+    <div class="brand-mark">R</div><p class="eyebrow">ACCOUNT RECOVERY</p><h1>Новый пароль</h1>
+    <p class="muted">Ссылка восстановления подтверждена Supabase Auth. Задайте новый пароль.</p>
+    <form id="password-change-form" class="stack">
+      <label>Новый пароль<input name="password" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <button class="primary" type="submit">Сохранить пароль</button>
+    </form></section></main><div id="toast" class="toast"></div>`;
+  document.querySelector('#password-change-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const password = valueOf(event.currentTarget, 'password');
+    const { error } = await db.auth.updateUser({ password });
+    if (error) return toast(error.message, true);
+    await db.auth.signOut();
+    window.history.replaceState({}, document.title, window.location.pathname);
+    renderLogin('Пароль изменён. Теперь войдите с новым паролем.');
+  });
 }
 
 async function createDb(url, key) {
   if (isSecretKey(key)) throw new Error('Введён secret/service_role key. Панель принимает только publishable/anon key.');
   db = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  recoverySession = false;
+  db.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') recoverySession = true; });
   sessionStorage.setItem('ritm_url', url);
   sessionStorage.setItem('ritm_key', key);
 }
@@ -126,7 +183,7 @@ async function registerAccount(event) {
     const { data, error } = await db.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: panelRedirectUrl() },
     });
     if (error) throw error;
     if (data.session) await db.auth.signOut();
@@ -512,13 +569,43 @@ function bindTab(tab) {
   }));
 }
 
+function renderRecoveryConnect(message = '') {
+  app.innerHTML = `<main class="login-wrap"><section class="login-card">
+    <div class="brand-mark">R</div><p class="eyebrow">ACCOUNT RECOVERY</p><h1>Подключение проекта</h1>
+    <p class="muted">Введите URL проекта и только publishable/anon key, чтобы завершить восстановление. Secret/service_role key не подходит.</p>
+    ${message ? `<div class="notice">${esc(message)}</div>` : ''}
+    <form id="recovery-connect-form" class="stack">
+      <label>Supabase Project URL<input name="url" type="url" value="${esc(PROJECT_URL)}" required /></label>
+      <label>Publishable / anon key<input name="key" type="password" autocomplete="off" required /></label>
+      <button class="primary" type="submit">Продолжить восстановление</button>
+    </form></section></main><div id="toast" class="toast"></div>`;
+  document.querySelector('#recovery-connect-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    try {
+      await createDb(valueOf(form, 'url'), valueOf(form, 'key'));
+      const { data: { session }, error } = await db.auth.getSession();
+      if (error || !session) throw error || new Error('Ссылка восстановления недействительна или истекла.');
+      renderPasswordChange();
+    } catch (error) {
+      renderRecoveryConnect(error.message || 'Не удалось проверить ссылку восстановления.');
+    }
+  });
+}
+
 async function resumeSession() {
   const url = sessionStorage.getItem('ritm_url');
   const key = sessionStorage.getItem('ritm_key');
+  const recoveryLink = recoveryFlowRequested();
+  if (recoveryLink && (!url || !key || isSecretKey(key))) return renderRecoveryConnect();
   if (!url || !key || isSecretKey(key)) return renderLogin();
   try {
     await createDb(url, key);
     const { data: { session }, error } = await db.auth.getSession();
+    if (recoveryLink || recoverySession) {
+      if (error || !session) return renderLogin('Ссылка восстановления недействительна или истекла. Запросите новую.');
+      return renderPasswordChange();
+    }
     if (error || !session) return renderLogin();
     const { data: { user } } = await db.auth.getUser();
     if (!user || !await isAdmin(user)) {
