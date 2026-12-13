@@ -23,8 +23,8 @@ Android-релизы Ritm. Репозиторий хранит APK и Supabase-�
 
 ## Supabase
 
-Добавлена таблица `public.app_releases` для каталога Android-релизов. Она доступна клиентам только на чтение через Supabase REST API; запись разрешена только доверенным административным средствам. Начальная миграция содержит релиз `3.9.10`.
+В подключённом Supabase-проекте настроены каталог релизов и общая база пользователей для Android/Web: `profiles`, `user_sessions`, `user_settings`, `user_activity`, `notifications`, `user_devices` и приватный bucket аватаров. Включены Auth-триггеры, RPC для учёта сессий/активности и RLS-политики.
 
-Настройка и пример запроса для Android-приложения описаны в [docs/supabase.md](docs/supabase.md). SQL-миграция находится в [`supabase/migrations`](supabase/migrations).
+В этом репозитории нет исходников Android/Web, поэтому клиентские приложения ещё нужно подключить к Auth и RPC; см. [инструкцию](docs/supabase.md). SQL-миграции лежат в [`supabase/migrations`](supabase/migrations).
 
 Все релизы: https://github.com/k1lzOn/ritm-updates/releases

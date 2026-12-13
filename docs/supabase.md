@@ -1,55 +1,54 @@
-# Supabase для каталога релизов Ritm
+# Supabase backend для RITM (Android + Web)
 
-В этом репозитории нет исходников Android-приложения — здесь хранится APK. Поэтому интеграция подготовлена на стороне backend: схема таблицы, публичное чтение каталога и документация REST API. Она не встраивает ключи или клиентский код в APK.
-
-## Проект
-
-Используется существующий Supabase-проект `android-app-backend`.
+Используется существующий проект Supabase `android-app-backend` — новый проект не создавался. Android и Web должны указывать на один URL проекта и использовать только publishable/anon key. `service_role`/secret key нельзя помещать в APK, браузер или Git.
 
 - Project ref: `twwrachsgaurexzlfnwa`
 - Project URL: `https://twwrachsgaurexzlfnwa.supabase.co`
-- REST endpoint: `https://twwrachsgaurexzlfnwa.supabase.co/rest/v1/app_releases`
+- Auth, Database, Storage и REST API проверены: сервисы отвечают `ACTIVE_HEALTHY`.
 
-В Android-клиенте нужен только publishable/anon key. Получайте его в Supabase Dashboard и храните в настройках сборки, а не в Git. **Не используйте `service_role`/secret key в клиентском приложении**: он обходит Row Level Security.
+## Настроенная схема
 
-## Схема и права
+Миграции в `supabase/migrations/` применены к подключённому проекту. Существующая таблица `app_releases` и данные не удалялись.
 
-Миграция [`../supabase/migrations/20261213122519_create_app_releases.sql`](../supabase/migrations/20261213122519_create_app_releases.sql) создаёт таблицу `public.app_releases` с версией, versionCode, URL APK, SHA-256, заметками и датой публикации. RLS включён; роль `anon` и авторизованные клиенты могут только читать записи. Публичная запись запрещена. Новый релиз добавляйте доверенным операторским инструментом с административным доступом.
+Созданы таблицы:
 
-Текущий каталог содержит релиз `3.9.10` (versionCode `31`). APK по-прежнему скачивается из GitHub Releases/raw, Supabase хранит только метаданные.
+- `profiles` — Auth UUID, username, имя, email, путь аватара, дата регистрации, последнего входа/активности, статус и provider входа.
+- `user_sessions` — Auth session UUID, платформа, устройство, начало/последняя активность/завершение.
+- `user_settings` — общие JSON-настройки аккаунта для Android и Web.
+- `user_activity` — события входа, выхода и активности.
+- `user_devices` — устройства, идентифицированные случайным UUID, созданным клиентом.
+- `notifications` — уведомления и время прочтения.
 
-## Запросить последний релиз
+Все таблицы связаны с профилем пользователя; пользовательские данные удаляются каскадно вместе с Auth-профилем. На изменяемых таблицах есть `created_at` и `updated_at`. Для приватных аватаров создан bucket `ritm-avatars` (до 5 MiB, JPEG/PNG/WebP); объекты должны находиться в папке `{user UUID}/...`.
 
-Отправьте GET-запрос:
+## Auth и автоматизация
 
-```text
-https://twwrachsgaurexzlfnwa.supabase.co/rest/v1/app_releases?select=version,version_code,apk_url,sha256,release_notes,published_at&order=published_at.desc&limit=1
-```
+Email sign-up/sign-in включён. Email confirmation сейчас требуется (`mailer_autoconfirm=false`), а регистрация разрешена. DB-trigger создаёт `profiles` и `user_settings` после создания `auth.users`, без дублей; ещё один trigger синхронизирует email/provider и время последнего входа. Существующие Auth-пользователи, если они были, добавлены в таблицы только при отсутствии профиля.
 
-Заголовки:
+Для сессий и устройств подготовлены защищённые RPC-функции, вызываемые с пользовательским access token:
 
-```text
-apikey: <SUPABASE_PUBLISHABLE_KEY>
-Authorization: Bearer <SUPABASE_PUBLISHABLE_KEY>
-```
+1. После входа/восстановления сессии вызвать `POST /rest/v1/rpc/register_current_session` с телом `{"p_device_id":"<случайный UUID установки>","p_platform":"android|web","p_device_name":"optional label"}`. Она привязывает устройство и Auth session к текущему пользователю.
+2. Во время активного использования периодически вызвать `POST /rest/v1/rpc/touch_user_activity` (активность в журнал пишется не чаще раза в 5 минут).
+3. Перед `signOut()` вызвать `POST /rest/v1/rpc/close_current_session`, пока access token ещё действителен.
 
-Ответ — JSON-массив с одной записью, например:
+Все три функции берут user/session ID из проверенного JWT, а не из переданных клиентом ID. Auth-профиль и дата последнего входа обновляются триггерами Auth.
 
-```json
-[
-  {
-    "version": "3.9.10",
-    "version_code": 31,
-    "apk_url": "https://raw.githubusercontent.com/k1lzOn/ritm-updates/main/releases/3.9.10/Ritm.apk",
-    "sha256": "b8a58a67431cd4ad1d24cff633aede25717c92b8fa9d98c51393922f2ef44bbb",
-    "release_notes": ["Нижняя навигация оформлена в стиле капсулы."],
-    "published_at": "2026-12-13T00:00:00+00:00"
-  }
-]
-```
+## RLS и права
 
-Проверяйте SHA-256 скачанного APK перед установкой. Если приложение будет подключено напрямую через `supabase-kt`, используйте publishable/anon key и сохраняйте чтение под RLS; добавлять secret key в Android нельзя.
+RLS включён на всех шести пользовательских таблицах. Проверены политики:
 
-## Применение миграции
+- профили: пользователь читает и обновляет только собственную строку; изменять можно только username, display_name и avatar_path;
+- сессии, активность и устройства: чтение только собственных строк, запись идёт через защищённые DB-триггеры/RPC;
+- настройки: CRUD только для собственной строки;
+- уведомления: чтение только своих и изменение только `read_at`;
+- bucket аватаров: операции разрешены только для объектов в папке UUID текущего пользователя.
 
-Для локальной разработки установите Supabase CLI и выполните `supabase link --project-ref twwrachsgaurexzlfnwa`, затем `supabase db push`. Миграция также была применена к подключённому Supabase-проекту при настройке этой интеграции.
+Анонимная роль не имеет доступа к `profiles` — проверка завершилась ожидаемым `permission denied`. Секретные ключи не извлекались и не добавлялись в клиентский код.
+
+## Что ещё нужно подключить в приложениях
+
+Этот GitHub-репозиторий содержит APK, но не исходники Android или Web, поэтому DB/Auth-клиентские вызовы выше ещё не встроены в приложения. Для единого аккаунта обе клиентские реализации должны использовать один Project URL и publishable key, Supabase Auth (`signUp`/`signInWithPassword`), читать/обновлять свои строки под RLS и выполнять session RPC при входе, активности и выходе. Не отправляйте service-role key клиентам.
+
+Auth site URL сейчас оставлен как `http://localhost:3000`, allow-list redirect URI пуст. Перед рабочим Web/OAuth/email-confirmation запуском укажите реальный Web-домен и Android deep link в Supabase Auth URL Configuration. Email confirmation включён; для теста регистрации нужен доступ к почте тестового пользователя.
+
+Реальную тестовую регистрацию/вход/выход и межплатформенную синхронизацию здесь выполнить не удалось: у доступного Supabase-коннектора нет Auth sign-up/sign-in клиента, а в репозитории отсутствуют приложения. Создавать тестового пользователя прямой записью в `auth.users` небезопасно, поэтому этого не делал. Схема, health, RLS policies и private avatar bucket проверены непосредственно в подключённом Supabase.
