@@ -31,7 +31,8 @@ function isSecretKey(key) {
   }
 }
 
-function renderLogin(message = '') {
+function renderLogin(message = '', mode = 'login') {
+  const registering = mode === 'signup';
   app.innerHTML = `
     <main class="login-wrap">
       <section class="login-card">
@@ -40,6 +41,7 @@ function renderLogin(message = '') {
         <h1>RITM <span>ADMIN</span></h1>
         <p class="muted">Единая панель управления Android и Web</p>
         ${message ? `<div class="notice">${esc(message)}</div>` : ''}
+        <p class="hint">${registering ? 'Регистрация создаёт только обычную Auth-учётную запись. Роль admin выдаётся отдельно доверенной серверной процедурой.' : 'Подтверждённая Auth-учётная запись без активной роли admin в панель не войдёт.'}</p>
         <form id="login-form" class="stack">
           <label>Supabase Project URL
             <input name="url" type="url" value="${esc(sessionStorage.getItem('ritm_url') || PROJECT_URL)}" required />
@@ -48,19 +50,21 @@ function renderLogin(message = '') {
             <input name="key" type="password" autocomplete="off" value="${esc(sessionStorage.getItem('ritm_key') || '')}" required />
           </label>
           <div class="hint">Используй только publishable/anon key. Secret/service_role key в браузере запрещён.</div>
-          <label>Email администратора
-            <input name="email" type="email" autocomplete="username" required />
+          <label>Email
+            <input name="email" type="email" autocomplete="email" required />
           </label>
           <label>Пароль
-            <input name="password" type="password" autocomplete="current-password" required />
+            <input name="password" type="password" autocomplete="${registering ? 'new-password' : 'current-password'}" minlength="${registering ? '8' : '1'}" required />
           </label>
-          <button class="primary" type="submit">Войти безопасно</button>
+          <button class="primary" type="submit">${registering ? 'Зарегистрироваться и подтвердить email' : 'Войти безопасно'}</button>
         </form>
-        <p class="login-foot">Вход проверяется по роли из Supabase DB. Роль, переданная браузером, не принимается.</p>
+        <button id="auth-mode-toggle" class="quiet" type="button">${registering ? 'Уже зарегистрированы? Войти' : 'Создать Auth-аккаунт'}</button>
+        <p class="login-foot">Вход проверяется по роли из Supabase DB. Регистрация не выдаёт роль. Для подтверждения email URL возврата должен быть в Supabase Redirect URLs.</p>
       </section>
     </main>
     <div id="toast" class="toast"></div>`;
-  document.querySelector('#login-form').addEventListener('submit', login);
+  document.querySelector('#login-form').addEventListener('submit', registering ? registerAccount : login);
+  document.querySelector('#auth-mode-toggle').addEventListener('click', () => renderLogin('', registering ? 'login' : 'signup'));
 }
 
 async function createDb(url, key) {
@@ -104,6 +108,31 @@ async function login(event) {
     await loadTab('overview');
   } catch (error) {
     renderLogin(error.message || 'Не удалось войти. Проверь URL, ключ и учётные данные.');
+  }
+}
+
+async function registerAccount(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const url = valueOf(form, 'url');
+  const key = valueOf(form, 'key');
+  const email = valueOf(form, 'email');
+  const password = valueOf(form, 'password');
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  submit.textContent = 'Отправка…';
+  try {
+    await createDb(url, key);
+    const { data, error } = await db.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: window.location.origin },
+    });
+    if (error) throw error;
+    if (data.session) await db.auth.signOut();
+    renderLogin('Если адрес можно зарегистрировать, Supabase отправит письмо подтверждения. После подтверждения роль admin всё равно выдаётся отдельно доверенной серверной процедурой.', 'login');
+  } catch (error) {
+    renderLogin(error.message || 'Регистрация не удалась. Проверьте настройки проекта и Redirect URLs.', 'signup');
   }
 }
 
@@ -192,10 +221,40 @@ function table(headers, rows, empty = 'Записей пока нет') {
   return `<div class="table-wrap"><table><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
+const editableContent = { announcements: new Map(), news_posts: new Map() };
+const dateInputValue = (value) => value ? new Date(value).toISOString().slice(0, 16) : '';
+const contentEditDialog = () => '<dialog id="content-edit-dialog"><form id="content-edit-form" class="stack"></form></dialog>';
+
+function editContentForm(kind, item) {
+  const audience = item.target_audience?.[0] || 'all';
+  const audienceOptions = [['all', 'Android + Web'], ['android', 'Android'], ['web', 'Web']]
+    .map(([value, label]) => `<option value="${value}" ${audience === value ? 'selected' : ''}>${label}</option>`).join('');
+  const fields = kind === 'announcements'
+    ? `<label>Сообщение<textarea name="message" rows="4" required>${esc(item.message)}</textarea></label>
+       <label>Тип<select name="type">${['news','upcoming_update','release','maintenance','important','event'].map((value) => `<option ${item.type === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+       <label>Начало показа<input name="start_at" type="datetime-local" value="${dateInputValue(item.start_at)}" required /></label>
+       <label>Окончание показа<input name="end_at" type="datetime-local" value="${dateInputValue(item.end_at)}" /></label>
+       <label class="check-label"><input name="is_active" type="checkbox" ${item.is_active ? 'checked' : ''} /> Показывать</label>`
+    : `<label>Описание<textarea name="description" rows="5" required>${esc(item.description)}</textarea></label>
+       <label>Версия<input name="version" value="${esc(item.version || '')}" /></label>
+       <label>Ссылка на обновление<input name="download_url" type="url" value="${esc(item.download_url || '')}" /></label>
+       <label>Дата публикации<input name="published_at" type="datetime-local" value="${dateInputValue(item.published_at)}" required /></label>
+       <label>Статус<select name="publication_status">${['draft','scheduled','published'].map((value) => `<option ${item.publication_status === value ? 'selected' : ''}>${value}</option>`).join('')}</select></label>`;
+  return `<input type="hidden" name="id" value="${esc(item.id)}" />
+    <input type="hidden" name="kind" value="${kind}" />
+    <h3>Редактировать ${kind === 'announcements' ? 'объявление' : 'новость'}</h3>
+    <label>Заголовок<input name="title" maxlength="200" value="${esc(item.title)}" required /></label>
+    ${fields}
+    <label>URL изображения<input name="image_url" type="url" value="${esc(item.image_url || '')}" /></label>
+    <label>Аудитория<select name="target_audience">${audienceOptions}</select></label>
+    <div class="form-actions"><button class="secondary" type="button" data-close-edit>Отмена</button><button class="primary" type="submit">Сохранить изменения</button></div>`;
+}
+
 async function renderAnnouncements() {
   const { data, error } = await db.from('announcements').select('*').order('created_at', { ascending: false }).limit(100);
   if (error) throw error;
-  const rows = (data || []).map((item) => `<tr><td><b>${esc(item.title)}</b><small>${esc(item.type)}</small></td><td>${esc(item.is_active ? 'Активно' : 'Выключено')}</td><td>${esc(item.target_audience.join(', '))}</td><td>${prettyDate(item.start_at)}</td><td><button class="danger small-btn" data-delete="announcements" data-id="${esc(item.id)}">Удалить</button></td></tr>`);
+  editableContent.announcements = new Map((data || []).map((item) => [item.id, item]));
+  const rows = (data || []).map((item) => `<tr><td><b>${esc(item.title)}</b><small>${esc(item.type)}</small></td><td>${esc(item.is_active ? 'Активно' : 'Выключено')}</td><td>${esc(item.target_audience.join(', '))}</td><td>${prettyDate(item.start_at)}</td><td><button class="secondary small-btn" data-edit-content="announcements" data-id="${esc(item.id)}">Изменить</button> <button class="danger small-btn" data-delete="announcements" data-id="${esc(item.id)}">Удалить</button></td></tr>`);
   return `<section class="panel-card"><div class="panel-heading"><div><p class="eyebrow">CONTENT</p><h3>Новое объявление</h3></div></div>
     <form id="announcement-form" class="form-grid">
       <label>Заголовок<input name="title" maxlength="200" required /></label>
@@ -208,13 +267,14 @@ async function renderAnnouncements() {
       <label class="check-label"><input name="is_active" type="checkbox" checked /> Показывать</label>
       <button class="primary" type="submit">Опубликовать объявление</button>
     </form></section>
-    <section class="panel-card"><div class="panel-heading"><h3>Все объявления</h3></div>${table(['Объявление', 'Статус', 'Аудитория', 'Начало', ''], rows)}</section>`;
+    <section class="panel-card"><div class="panel-heading"><h3>Все объявления</h3></div>${table(['Объявление', 'Статус', 'Аудитория', 'Начало', ''], rows)}</section>${contentEditDialog()}`;
 }
 
 async function renderNews() {
   const { data, error } = await db.from('news_posts').select('*').order('created_at', { ascending: false }).limit(100);
   if (error) throw error;
-  const rows = (data || []).map((item) => `<tr><td><b>${esc(item.title)}</b><small>${esc(item.version || 'Без версии')}</small></td><td>${esc(item.publication_status)}</td><td>${prettyDate(item.published_at)}</td><td>${esc(item.target_audience.join(', '))}</td><td><button class="danger small-btn" data-delete="news_posts" data-id="${esc(item.id)}">Удалить</button></td></tr>`);
+  editableContent.news_posts = new Map((data || []).map((item) => [item.id, item]));
+  const rows = (data || []).map((item) => `<tr><td><b>${esc(item.title)}</b><small>${esc(item.version || 'Без версии')}</small></td><td>${esc(item.publication_status)}</td><td>${prettyDate(item.published_at)}</td><td>${esc(item.target_audience.join(', '))}</td><td><button class="secondary small-btn" data-edit-content="news_posts" data-id="${esc(item.id)}">Изменить</button> <button class="danger small-btn" data-delete="news_posts" data-id="${esc(item.id)}">Удалить</button></td></tr>`);
   return `<section class="panel-card"><div class="panel-heading"><div><p class="eyebrow">PUBLISHING</p><h3>Новая публикация</h3></div></div>
     <form id="news-form" class="form-grid">
       <label>Заголовок<input name="title" maxlength="200" required /></label>
@@ -227,13 +287,13 @@ async function renderNews() {
       <label>Для платформ<select name="target_audience"><option value="all">Android + Web</option><option value="android">Android</option><option value="web">Web</option></select></label>
       <button class="primary" type="submit">Сохранить публикацию</button>
     </form></section>
-    <section class="panel-card"><div class="panel-heading"><h3>Публикации</h3></div>${table(['Публикация', 'Статус', 'Дата', 'Аудитория', ''], rows)}</section>`;
+    <section class="panel-card"><div class="panel-heading"><h3>Публикации</h3></div>${table(['Публикация', 'Статус', 'Дата', 'Аудитория', ''], rows)}</section>${contentEditDialog()}`;
 }
 
 async function renderRemoteConfig() {
   const { data, error } = await db.from('remote_config').select('*').order('config_key');
   if (error) throw error;
-  const rows = (data || []).map((item) => `<tr><td><code>${esc(item.config_key)}</code><small>${esc(item.description)}</small></td><td><code>${esc(JSON.stringify(item.value))}</code></td><td>${esc(item.platform)}</td><td>${esc(item.enabled ? 'Включено' : 'Выключено')}</td><td><button class="secondary small-btn" data-toggle-config="${esc(item.config_key)}" data-enabled="${esc(item.enabled)}">Переключить</button></td></tr>`);
+  const rows = (data || []).map((item) => `<tr><td><code>${esc(item.config_key)}</code><small>${esc(item.description)}</small></td><td><code>${esc(JSON.stringify(item.value))}</code></td><td>${esc(item.platform)}</td><td>${esc(item.enabled ? 'Включено' : 'Выключено')}</td><td><button class="secondary small-btn" data-toggle-config="${esc(item.config_key)}" data-enabled="${esc(item.enabled)}">Переключить</button> <button class="danger small-btn" data-delete="remote_config" data-column="config_key" data-id="${esc(item.config_key)}">Удалить</button></td></tr>`);
   return `<section class="panel-card"><div class="panel-heading"><div><p class="eyebrow">LIVE SETTINGS</p><h3>Добавить / обновить параметр</h3></div></div>
     <form id="config-form" class="form-grid">
       <label>Ключ<input name="config_key" pattern="[a-z][a-z0-9_.-]{1,99}" placeholder="feature.new_screen" required /></label>
@@ -376,9 +436,45 @@ function bindTab(tab) {
   });
   document.querySelectorAll('[data-delete]').forEach((button) => button.addEventListener('click', async () => {
     if (!confirm('Удалить запись?')) return;
-    const { error } = await db.from(button.dataset.delete).delete().eq('id', button.dataset.id);
+    const { error } = await db.from(button.dataset.delete).delete().eq(button.dataset.column || 'id', button.dataset.id);
     if (error) return toast(error.message, true);
     toast('Запись удалена'); loadTab(tab);
+  }));
+  document.querySelectorAll('[data-edit-content]').forEach((button) => button.addEventListener('click', () => {
+    const kind = button.dataset.editContent;
+    const item = editableContent[kind]?.get(button.dataset.id);
+    const dialog = document.querySelector('#content-edit-dialog');
+    const form = document.querySelector('#content-edit-form');
+    if (!item || !dialog || !form) return toast('Не удалось загрузить запись для редактирования', true);
+    form.innerHTML = editContentForm(kind, item);
+    dialog.showModal();
+    form.querySelector('[data-close-edit]').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const edited = {
+        title: valueOf(form, 'title'),
+        image_url: valueOf(form, 'image_url') || null,
+        target_audience: [valueOf(form, 'target_audience') || 'all'],
+      };
+      if (kind === 'announcements') Object.assign(edited, {
+        message: valueOf(form, 'message'), type: valueOf(form, 'type'),
+        is_active: form.elements.is_active.checked,
+        start_at: toIso(valueOf(form, 'start_at')),
+        end_at: toIso(valueOf(form, 'end_at')),
+      });
+      else Object.assign(edited, {
+        description: valueOf(form, 'description'),
+        version: valueOf(form, 'version') || null,
+        download_url: valueOf(form, 'download_url') || null,
+        published_at: toIso(valueOf(form, 'published_at')),
+        publication_status: valueOf(form, 'publication_status'),
+      });
+      const { error } = await db.from(kind).update(edited).eq('id', valueOf(form, 'id'));
+      if (error) return toast(error.message, true);
+      dialog.close();
+      toast('Изменения сохранены');
+      loadTab(tab);
+    });
   }));
   document.querySelectorAll('[data-toggle-config]').forEach((button) => button.addEventListener('click', async () => {
     const { error } = await db.from('remote_config').update({ enabled: button.dataset.enabled !== 'true', updated_by: adminUser.id }).eq('config_key', button.dataset.toggleConfig);
